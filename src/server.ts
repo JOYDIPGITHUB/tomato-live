@@ -6,8 +6,8 @@ import { dispatchWorker } from "./modules/dispatch/dispatch.worker.js";
 
 const PORT = Number(process.env.PORT) || 3000;
 
-const server = app.listen(PORT, () => {
-  console.log(`Tomato Live API running at http://localhost:${PORT}`);
+const server = app.listen(PORT, "0.0.0.0", () => {
+  console.log(`Tomato Live API running on port ${PORT}`);
   console.log("Tomato Live dispatch worker started");
 });
 
