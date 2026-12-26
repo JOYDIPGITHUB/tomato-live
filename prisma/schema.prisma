@@ -1,0 +1,183 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  CUSTOMER
+  RESTAURANT
+  RIDER
+  ADMIN
+}
+
+enum OrderStatus {
+  PLACED
+  ACCEPTED
+  READY
+  PICKED_UP
+  DELIVERED
+  CANCELLED
+}
+
+enum OfferStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+model User {
+  id             String   @id @default(uuid())
+  email          String   @unique
+  passwordHash   String
+  name           String
+  phone          String?
+  role           UserRole
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  restaurant     Restaurant?
+  rider          RiderProfile?
+  customerOrders Order[] @relation("CustomerOrders")
+  statusChanges  OrderStatusHistory[] @relation("StatusChangedBy")
+}
+
+model Restaurant {
+  id        String   @id @default(uuid())
+  ownerId   String   @unique
+  name      String
+  latitude  Float
+  longitude Float
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  owner  User    @relation(fields: [ownerId], references: [id])
+  orders Order[]
+}
+
+model RiderProfile {
+  id           String   @id @default(uuid())
+  userId       String   @unique
+  capacity     Int      @default(2)
+  isAvailable  Boolean  @default(true)
+  latitude     Float?
+  longitude    Float?
+  lastSeenAt   DateTime?
+  createdAt    DateTime @default(now())
+
+  user           User           @relation(fields: [userId], references: [id])
+  offers         RiderOffer[]
+  assignedOrders Order[]        @relation("AssignedRider")
+  locations      RiderLocation[]
+}
+
+model Order {
+  id              String      @id @default(uuid())
+  customerId      String
+  restaurantId    String
+  assignedRiderId String?
+  idempotencyKey  String?
+  status          OrderStatus @default(PLACED)
+  total           Decimal     @db.Decimal(10, 2)
+  deliveryAddress String
+  deliveryLat     Float
+  deliveryLng     Float
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  customer      User           @relation("CustomerOrders", fields: [customerId], references: [id])
+  restaurant    Restaurant     @relation(fields: [restaurantId], references: [id])
+  assignedRider RiderProfile?  @relation("AssignedRider", fields: [assignedRiderId], references: [id])
+  items         OrderItem[]
+  history       OrderStatusHistory[]
+  offers        RiderOffer[]
+  payment       Payment?
+
+  @@unique([customerId, idempotencyKey])
+  @@index([status, createdAt])
+  @@index([assignedRiderId, status])
+}
+
+model OrderItem {
+  id        String  @id @default(uuid())
+  orderId   String
+  name      String
+  quantity  Int
+  unitPrice Decimal @db.Decimal(10, 2)
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model OrderStatusHistory {
+  id        String      @id @default(uuid())
+  orderId   String
+  actorId   String?
+  status    OrderStatus
+  note      String?
+  createdAt DateTime    @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  actor User?  @relation("StatusChangedBy", fields: [actorId], references: [id])
+
+  @@index([orderId, createdAt])
+}
+
+model RiderOffer {
+  id          String      @id @default(uuid())
+  orderId     String
+  riderId     String
+  status      OfferStatus @default(PENDING)
+  expiresAt   DateTime
+  createdAt   DateTime    @default(now())
+  respondedAt DateTime?
+
+  order Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  rider RiderProfile @relation(fields: [riderId], references: [id])
+
+  @@index([orderId, riderId, status])
+  @@index([riderId, status, expiresAt])
+  @@index([orderId, status])
+}
+
+model RiderLocation {
+  id         String   @id @default(uuid())
+  riderId    String
+  latitude   Float
+  longitude  Float
+  recordedAt DateTime @default(now())
+
+  rider RiderProfile @relation(fields: [riderId], references: [id], onDelete: Cascade)
+
+  @@index([riderId, recordedAt])
+}
+
+model Payment {
+  id        String        @id @default(uuid())
+  orderId   String        @unique
+  amount    Decimal       @db.Decimal(10, 2)
+  status    PaymentStatus @default(PENDING)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id])
+}
+
+model PaymentWebhookEvent {
+  id          String   @id
+  type        String
+  orderId     String?
+  payload     Json
+  processedAt DateTime @default(now())
+
+  @@index([orderId])
+}
